@@ -26,6 +26,7 @@ import {
 import {
   GLOBAL_KEY_SOUND_ENABLED,
   LAYOUT_REVISION_KEY,
+  WORKSPACE_KEY_AGENT_NAMES,
   WORKSPACE_KEY_AGENT_SEATS,
 } from './constants.js';
 import { ensureProjectScan } from './fileWatcher.js';
@@ -104,6 +105,17 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         if (agent) {
           agent.terminalRef.dispose();
         }
+      } else if (message.type === 'renameAgent') {
+        const names = this.context.workspaceState.get<Record<number, string>>(
+          WORKSPACE_KEY_AGENT_NAMES,
+          {},
+        );
+        if (message.name) {
+          names[message.id as number] = message.name as string;
+        } else {
+          delete names[message.id as number];
+        }
+        this.context.workspaceState.update(WORKSPACE_KEY_AGENT_NAMES, names);
       } else if (message.type === 'saveAgentSeats') {
         // Store seat assignments in a separate key (never touched by persistAgents)
         console.log(`[Pixel Agents] saveAgentSeats:`, JSON.stringify(message.seats));
@@ -133,6 +145,13 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         // Send persisted settings to webview
         const soundEnabled = this.context.globalState.get<boolean>(GLOBAL_KEY_SOUND_ENABLED, true);
         this.webview?.postMessage({ type: 'settingsLoaded', soundEnabled });
+
+        // Send persisted agent names to webview
+        const agentNames = this.context.workspaceState.get<Record<number, string>>(
+          WORKSPACE_KEY_AGENT_NAMES,
+          {},
+        );
+        this.webview?.postMessage({ type: 'agentNames', names: agentNames });
 
         // Send workspace folders to webview (only when multi-root)
         const wsFolders = vscode.workspace.workspaceFolders;

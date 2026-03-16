@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { playDoneSound, setSoundEnabled } from '../notificationSound.js';
 import type { OfficeState } from '../office/engine/officeState.js';
@@ -51,6 +51,8 @@ export interface ExtensionMessageState {
   selectedAgent: number | null;
   agentTools: Record<number, ToolActivity[]>;
   agentStatuses: Record<number, string>;
+  agentNames: Record<number, string>;
+  renameAgent: (id: number, name: string) => void;
   subagentTools: Record<number, Record<string, ToolActivity[]>>;
   subagentCharacters: SubagentCharacter[];
   layoutReady: boolean;
@@ -87,6 +89,7 @@ export function useExtensionMessages(
     { catalog: FurnitureAsset[]; sprites: Record<string, string[][]> } | undefined
   >();
   const [workspaceFolders, setWorkspaceFolders] = useState<WorkspaceFolder[]>([]);
+  const [agentNames, setAgentNames] = useState<Record<number, string>>({});
 
   // Track whether initial layout has been loaded (ref to avoid re-render)
   const layoutReadyRef = useRef(false);
@@ -384,6 +387,8 @@ export function useExtensionMessages(
       } else if (msg.type === 'settingsLoaded') {
         const soundOn = msg.soundEnabled as boolean;
         setSoundEnabled(soundOn);
+      } else if (msg.type === 'agentNames') {
+        setAgentNames(msg.names as Record<number, string>);
       } else if (msg.type === 'furnitureAssetsLoaded') {
         try {
           const catalog = msg.catalog as FurnitureAsset[];
@@ -402,11 +407,26 @@ export function useExtensionMessages(
     return () => window.removeEventListener('message', handler);
   }, [getOfficeState]);
 
+  const renameAgent = useCallback((id: number, name: string) => {
+    setAgentNames((prev) => {
+      const next = { ...prev };
+      if (name) {
+        next[id] = name;
+      } else {
+        delete next[id];
+      }
+      return next;
+    });
+    vscode.postMessage({ type: 'renameAgent', id, name });
+  }, []);
+
   return {
     agents,
     selectedAgent,
     agentTools,
     agentStatuses,
+    agentNames,
+    renameAgent,
     subagentTools,
     subagentCharacters,
     layoutReady,

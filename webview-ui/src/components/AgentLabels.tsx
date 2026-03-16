@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { SubagentCharacter } from '../hooks/useExtensionMessages.js';
 import type { OfficeState } from '../office/engine/officeState.js';
@@ -8,22 +8,30 @@ interface AgentLabelsProps {
   officeState: OfficeState;
   agents: number[];
   agentStatuses: Record<number, string>;
+  agentNames: Record<number, string>;
   containerRef: React.RefObject<HTMLDivElement | null>;
   zoom: number;
   panRef: React.RefObject<{ x: number; y: number }>;
   subagentCharacters: SubagentCharacter[];
+  onRenameAgent: (id: number, name: string) => void;
 }
 
 export function AgentLabels({
   officeState,
   agents,
   agentStatuses,
+  agentNames,
   containerRef,
   zoom,
   panRef,
   subagentCharacters,
+  onRenameAgent,
 }: AgentLabelsProps) {
   const [, setTick] = useState(0);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editValue, setEditValue] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     let rafId = 0;
     const tick = () => {
@@ -34,11 +42,17 @@ export function AgentLabels({
     return () => cancelAnimationFrame(rafId);
   }, []);
 
+  useEffect(() => {
+    if (editingId !== null && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [editingId]);
+
   const el = containerRef.current;
   if (!el) return null;
   const rect = el.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  // Compute device pixel offset (same math as renderFrame, including pan)
   const canvasW = Math.round(rect.width * dpr);
   const canvasH = Math.round(rect.height * dpr);
   const layout = officeState.getLayout();
@@ -55,6 +69,12 @@ export function AgentLabels({
 
   // All character IDs to render labels for (regular agents + sub-agents)
   const allIds = [...agents, ...subagentCharacters.map((s) => s.id)];
+
+  const commitRename = (id: number) => {
+    const trimmed = editValue.trim();
+    onRenameAgent(id, trimmed);
+    setEditingId(null);
+  };
 
   return (
     <>
@@ -79,7 +99,8 @@ export function AgentLabels({
           dotColor = 'var(--vscode-charts-blue, #3794ff)';
         }
 
-        const labelText = subLabelMap.get(id) || `Agent #${id}`;
+        const labelText = subLabelMap.get(id) || agentNames[id] || `Agent #${id}`;
+        const isEditing = editingId === id;
 
         return (
           <div
@@ -92,7 +113,7 @@ export function AgentLabels({
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              pointerEvents: 'none',
+              pointerEvents: isSub ? 'none' : 'auto',
               zIndex: 40,
             }}
           >
@@ -108,22 +129,54 @@ export function AgentLabels({
                 }}
               />
             )}
-            <span
-              style={{
-                fontSize: isSub ? '16px' : '18px',
-                fontStyle: isSub ? 'italic' : undefined,
-                color: 'var(--vscode-foreground)',
-                background: 'rgba(30,30,46,0.7)',
-                padding: '1px 4px',
-                borderRadius: 2,
-                whiteSpace: 'nowrap',
-                maxWidth: isSub ? 120 : undefined,
-                overflow: isSub ? 'hidden' : undefined,
-                textOverflow: isSub ? 'ellipsis' : undefined,
-              }}
-            >
-              {labelText}
-            </span>
+            {isEditing ? (
+              <input
+                ref={inputRef}
+                value={editValue}
+                onChange={(e) => setEditValue(e.target.value)}
+                onBlur={() => commitRename(id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitRename(id);
+                  if (e.key === 'Escape') setEditingId(null);
+                }}
+                style={{
+                  fontSize: '18px',
+                  background: 'rgba(30,30,46,0.9)',
+                  color: 'var(--vscode-foreground)',
+                  border: '1px solid var(--vscode-focusBorder, #007fd4)',
+                  borderRadius: 2,
+                  padding: '1px 4px',
+                  width: 90,
+                  textAlign: 'center',
+                  outline: 'none',
+                }}
+              />
+            ) : (
+              <span
+                title="Double-click to rename"
+                onDoubleClick={() => {
+                  if (!isSub) {
+                    setEditValue(agentNames[id] || '');
+                    setEditingId(id);
+                  }
+                }}
+                style={{
+                  fontSize: isSub ? '16px' : '18px',
+                  fontStyle: isSub ? 'italic' : undefined,
+                  color: 'var(--vscode-foreground)',
+                  background: 'rgba(30,30,46,0.7)',
+                  padding: '1px 4px',
+                  borderRadius: 2,
+                  whiteSpace: 'nowrap',
+                  maxWidth: isSub ? 120 : undefined,
+                  overflow: isSub ? 'hidden' : undefined,
+                  textOverflow: isSub ? 'ellipsis' : undefined,
+                  cursor: isSub ? 'default' : 'text',
+                }}
+              >
+                {labelText}
+              </span>
+            )}
           </div>
         );
       })}
